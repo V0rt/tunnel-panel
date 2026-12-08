@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141512" media="(prefers-color-scheme: dark)">
+<title>Туннели — панель управления</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<a class="skip-link" href="#main">Перейти к содержимому</a>
+
+<header class="topbar">
+  <div class="topbar__inner">
+    <div class="brand">
+      <span class="brand__kicker">Cloudflare Tunnel</span>
+      <span class="brand__title">Туннели</span>
+    </div>
+    <div class="topbar__right">
+      <span class="version" id="cf-version" title="Версия cloudflared">cloudflared —</span>
+      <span class="topbar__sep" aria-hidden="true"></span>
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-password" aria-expanded="false" aria-controls="panel-password">Сменить пароль</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-logout">Выйти</button>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="shell">
+
+  <div class="toolbar">
+    <p class="summary" id="summary">Загрузка состояния…</p>
+    <div class="toolbar__actions">
+      <button type="button" class="btn btn--sm" id="btn-refresh">Обновить</button>
+      <button type="button" class="btn btn--accent btn--sm" id="btn-new" aria-expanded="false" aria-controls="panel-create">Новый туннель</button>
+    </div>
+  </div>
+
+  <div class="notice" id="notice" role="alert" hidden>
+    <span class="notice__text"></span>
+    <button type="button" class="notice__close" id="notice-close" aria-label="Скрыть сообщение">×</button>
+  </div>
+
+  <!-- Новый туннель -->
+  <section class="panel" id="panel-create" hidden aria-labelledby="create-title">
+    <div class="panel__head">
+      <h2 class="panel__title" id="create-title">Новый туннель</h2>
+      <button type="button" class="btn btn--ghost btn--sm" data-close="panel-create">Закрыть</button>
+    </div>
+    <form id="form-create" class="form" novalidate>
+      <div class="form__grid">
+        <label class="field">
+          <span class="field__label">Имя туннеля</span>
+          <input class="input input--mono" name="name" placeholder="example" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="63" required>
+        </label>
+        <label class="field">
+          <span class="field__label">Hostname</span>
+          <input class="input input--mono" name="hostname" placeholder="app.example.com" autocomplete="off" spellcheck="false" autocapitalize="off">
+        </label>
+        <label class="field">
+          <span class="field__label">Сервис</span>
+          <input class="input input--mono" name="service" placeholder="192.168.1.50:8080" autocomplete="off" spellcheck="false" autocapitalize="off">
+        </label>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="btn btn--accent" id="btn-create">Создать туннель</button>
+        <span class="hint">Схема, адрес и порт локального сервиса. Создание может занять до 15 секунд.</span>
+      </div>
+      <p class="msg" id="create-msg" role="status" hidden></p>
+      <ul class="warnlist" id="create-warnings" hidden></ul>
+    </form>
+  </section>
+
+  <!-- Смена пароля -->
+  <section class="panel" id="panel-password" hidden aria-labelledby="password-title">
+    <div class="panel__head">
+      <h2 class="panel__title" id="password-title">Смена пароля</h2>
+      <button type="button" class="btn btn--ghost btn--sm" data-close="panel-password">Закрыть</button>
+    </div>
+    <form id="form-password" class="form" novalidate>
+      <div class="form__grid form__grid--2">
+        <label class="field">
+          <span class="field__label">Новый пароль</span>
+          <input class="input" type="password" name="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label class="field">
+          <span class="field__label">Повторите пароль</span>
+          <input class="input" type="password" name="repeat" autocomplete="new-password" minlength="8" required>
+        </label>
+      </div>
+      <div class="form__actions">
+        <button type="submit" class="btn" id="btn-password-save">Сохранить пароль</button>
+        <span class="hint">Не короче 8 символов.</span>
+      </div>
+      <p class="msg" id="password-msg" role="status" hidden></p>
+    </form>
+    <div class="panel__done" id="password-done" hidden>
+      <span class="badge" data-tone="ok">Пароль изменён</span>
+      <span class="hint">Новый пароль действует при следующем входе.</span>
+    </div>
+  </section>
+
+  <section class="tunnels" id="tunnels"></section>
+
+  <div class="empty" id="empty" hidden>
+    <p class="empty__title">Туннелей нет</p>
+    <p class="empty__text">Создайте первый туннель: имя, hostname и адрес сервиса в локальной сети.</p>
+    <button type="button" class="btn btn--accent" id="btn-empty-new">Новый туннель</button>
+  </div>
+
+  <div class="boot" id="boot-error" hidden>
+    <p class="boot__title">Не удалось получить состояние</p>
+    <p class="boot__text" id="boot-text">Нет связи с панелью.</p>
+    <button type="button" class="btn" id="btn-retry">Повторить</button>
+  </div>
+
+  <noscript><p class="notice notice--static">Для работы панели нужен JavaScript.</p></noscript>
+</main>
+
+<footer class="foot">
+  <span>Локальная панель · Keenetic</span>
+  <span class="foot__time" id="foot-updated"></span>
+</footer>
+
+<!-- Журнал туннеля -->
+<section class="logdock" id="logdock" hidden aria-label="Журнал туннеля">
+  <div class="logdock__bar">
+    <span class="logdock__title">Журнал <code class="logdock__name" id="log-name"></code></span>
+    <span class="logdock__meta" id="log-meta"></span>
+    <span class="logdock__spacer"></span>
+    <button type="button" class="btn btn--sm btn--dark" id="log-refresh">Обновить</button>
+    <button type="button" class="btn btn--sm btn--dark-ghost" id="log-close">Закрыть</button>
+  </div>
+  <pre class="logdock__pre" id="log-pre" tabindex="0">—</pre>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

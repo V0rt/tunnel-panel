@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141512" media="(prefers-color-scheme: dark)">
+<meta name="robots" content="noindex">
+<title>Вход — панель туннелей</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="login-body">
+
+<main class="login">
+  <div class="login__panel">
+    <div class="login__brand">
+      <span class="brand__kicker">Cloudflare Tunnel</span>
+      <h1 class="login__title">Вход в панель</h1>
+      <p class="login__sub">Управление туннелями роутера</p>
+    </div>
+
+    <p class="login__error" id="login-error" hidden>Неверный пароль</p>
+
+    <form class="login__form" method="post" action="/login" autocomplete="on">
+      <label class="field">
+        <span class="field__label">Пароль</span>
+        <input class="input input--lg" type="password" name="password" required autofocus
+               autocomplete="current-password" spellcheck="false">
+      </label>
+      <button type="submit" class="btn btn--accent btn--block">Войти</button>
+    </form>
+
+    <p class="login__foot">Доступ только из локальной сети. Сессия завершится после выхода.</p>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  if (new URLSearchParams(location.search).has('error')) {
+    var el = document.getElementById('login-error');
+    if (el) { el.hidden = false; }
+    var input = document.querySelector('input[name="password"]');
+    if (input) { input.value = ''; input.focus(); }
+  }
+})();
+</script>
+</body>
+</html>
