@@ -142,29 +142,85 @@ type tunnelStatus struct {
 
 func (c *Config) Status(name string) tunnelStatus {
 	var st tunnelStatus
-	pidPath := c.tunnelPid(name)
-	data, err := os.ReadFile(pidPath)
-	if err != nil {
-		return st
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 {
-		return st
-	}
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil || !bytes.Contains(cmdline, []byte("cloudflared")) {
+	pid := c.livePid(name)
+	if pid == 0 {
 		return st
 	}
 	st.Running = true
 	st.PID = pid
-	if fi, err := os.Stat(pidPath); err == nil {
-		st.UptimeSec = int64(time.Since(fi.ModTime()).Seconds())
+	st.UptimeSec = procUptime(pid)
+	if st.UptimeSec <= 0 {
+		if fi, err := os.Stat(c.tunnelPid(name)); err == nil {
+			st.UptimeSec = int64(time.Since(fi.ModTime()).Seconds())
+		}
 	}
 	if st.UptimeSec < 0 {
 		st.UptimeSec = 0
 	}
 	st.Conns = c.countConns(name)
 	return st
+}
+
+func (c *Config) isTunnelPid(name string, pid int) bool {
+	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return false
+	}
+	return bytes.Contains(cmdline, []byte("cloudflared")) && bytes.Contains(cmdline, []byte(c.tunnelConf(name)))
+}
+
+// livePid trusts the pidfile first and falls back to scanning /proc for our
+// config path (cloudflared writes the pidfile a few seconds after start).
+func (c *Config) livePid(name string) int {
+	if data, err := os.ReadFile(c.tunnelPid(name)); err == nil {
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 && c.isTunnelPid(name, pid) {
+			return pid
+		}
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0
+	}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		if c.isTunnelPid(name, pid) {
+			return pid
+		}
+	}
+	return 0
+}
+
+// procUptime returns how many seconds the process has been alive.
+func procUptime(pid int) int64 {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0
+	}
+	i := bytes.LastIndexByte(stat, ')')
+	if i < 0 {
+		return 0
+	}
+	fields := bytes.Fields(stat[i+1:])
+	// fields[0]=state (field 3 of stat), so starttime (field 22) is fields[19]
+	if len(fields) < 20 {
+		return 0
+	}
+	start, err := strconv.ParseInt(string(fields[19]), 10, 64)
+	if err != nil {
+		return 0
+	}
+	up, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0
+	}
+	var upSec float64
+	if _, err := fmt.Sscanf(string(up), "%f", &upSec); err != nil {
+		return 0
+	}
+	return int64(upSec) - start/100
 }
 
 // countConns counts edge connections registered in the log since the last start marker.

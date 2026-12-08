@@ -167,6 +167,7 @@ code, pre {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .brand__title {
@@ -595,7 +596,7 @@ code, pre {
   background: var(--surface);
   padding: 12px 14px 14px;
   margin-bottom: 16px;
-  animation: slide-in 0.18s ease-out both;
+  animation: drop-in 0.18s ease-out;
 }
 
 .panel__head {
@@ -935,7 +936,7 @@ code, pre {
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
   border-radius: 2px;
-  animation: slide-in 0.16s ease-out both;
+  animation: drop-in 0.16s ease-out;
 }
 
 .editor__hint {
@@ -1036,14 +1037,14 @@ code, pre {
   background: var(--dock-bg);
   border-top: 2px solid var(--accent);
   color: var(--dock-fg);
-  animation: dock-in 0.18s ease-out both;
+  animation: dock-in 0.16s ease-out;
 }
 
 .logdock__bar {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 12px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--dock-border);
   font-size: 0.75rem;
   min-width: 0;
@@ -1128,8 +1129,9 @@ body.log-open {
 .login__panel {
   background: var(--surface);
   border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--accent);
   border-radius: var(--r);
-  padding: 22px 20px 18px;
+  padding: 21px 20px 18px;
   animation: card-in 0.22s ease-out both;
 }
 
@@ -1197,24 +1199,20 @@ body.log-open {
   }
 }
 
-@keyframes slide-in {
+@keyframes drop-in {
   from {
-    opacity: 0;
     transform: translateY(-3px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }
 
 @keyframes dock-in {
   from {
-    opacity: 0;
     transform: translateY(8px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }
@@ -1342,6 +1340,11 @@ body.log-open {
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
+  }
+
+  .card__foot > .btn {
+    justify-content: flex-start;
+    padding-left: 0;
   }
 
   .lastlog {

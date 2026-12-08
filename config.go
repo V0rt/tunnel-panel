@@ -41,6 +41,9 @@ func LoadConfig(path string) (*Config, error) {
 	c := defaultConfig()
 	f, err := os.Open(path)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return c, nil // first start: defaults, caller writes the file
+		}
 		return nil, err
 	}
 	defer f.Close()
