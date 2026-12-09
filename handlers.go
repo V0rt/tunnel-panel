@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +13,28 @@ import (
 	"sync"
 	"time"
 )
+
+var (
+	// createMu serializes "check the manifest, create in Cloudflare, save":
+	// two parallel creates with one name would leave the first as an orphan.
+	createMu sync.Mutex
+	// tunnelLocks serializes start/stop/restart, ingress saves and autostart
+	// toggles per tunnel: check-then-act in run.sh otherwise yields two
+	// cloudflared processes per tunnel.
+	tunnelLocks sync.Map // name -> *sync.Mutex
+	// routeDNS is swappable in tests.
+	routeDNS = func(name, hostname string) (string, error) {
+		return cfg.RouteDNS(name, hostname)
+	}
+)
+
+// lockTunnel returns an unlock function for the given tunnel name.
+func lockTunnel(name string) func() {
+	v, _ := tunnelLocks.LoadOrStore(name, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
 
 type tunnelState struct {
 	Name      string    `json:"name"`
@@ -87,11 +110,13 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}
 	if !VerifyPassword(cfg.PasswordHashValue(), r.PostFormValue("password")) {
+		log.Printf("login failed from %s", ip)
 		limiter.Fail(ip)
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
@@ -268,6 +293,8 @@ func handleTunnelAction(w http.ResponseWriter, r *http.Request, action string) {
 		apiErr(w, http.StatusNotFound, "туннель %q не найден", body.Name)
 		return
 	}
+	unlock := lockTunnel(t.Name)
+	defer unlock()
 	if err := cfg.SyncTunnel(t); err != nil {
 		apiErr(w, http.StatusInternalServerError, "не удалось записать конфиг: %v", err)
 		return
@@ -293,6 +320,8 @@ func handleAutostart(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	unlock := lockTunnel(body.Name)
+	defer unlock()
 	t, ok := mf.Get(body.Name)
 	if !ok {
 		apiErr(w, http.StatusNotFound, "туннель %q не найден", body.Name)
@@ -324,13 +353,16 @@ func handleIngress(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	if err := validateIngress(body.Ingress); err != nil {
+		apiErr(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	unlock := lockTunnel(body.Name)
+	defer unlock()
+	// Re-read under the lock: another save may have changed the rules meanwhile.
 	t, ok := mf.Get(body.Name)
 	if !ok {
 		apiErr(w, http.StatusNotFound, "туннель %q не найден", body.Name)
-		return
-	}
-	if err := validateIngress(body.Ingress); err != nil {
-		apiErr(w, http.StatusBadRequest, "%v", err)
 		return
 	}
 	old := t.Ingress
@@ -367,7 +399,7 @@ func routeHostnames(name string, old, cur []Ingress) []string {
 		if have[rule.Hostname] {
 			continue
 		}
-		warn, err := cfg.RouteDNS(name, rule.Hostname)
+		warn, err := routeDNS(name, rule.Hostname)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s: %v", rule.Hostname, err))
 			continue
@@ -413,6 +445,10 @@ func handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Serialize the whole check → create → save sequence: creates take up to
+	// 90s, and a second request with the same name would leave an orphan.
+	createMu.Lock()
+	defer createMu.Unlock()
 	if _, exists := mf.Get(body.Name); exists {
 		apiErr(w, http.StatusConflict, "туннель %q уже есть в панели", body.Name)
 		return
@@ -424,7 +460,13 @@ func handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	t.Ingress = ingress
 	if err := mf.Upsert(t); err != nil {
-		apiErr(w, http.StatusInternalServerError, "туннель создан (%s), но не записан в манифест: %v", t.UUID, err)
+		note := ""
+		if derr := cfg.DeleteTunnel(t.UUID); derr == nil {
+			note = "; туннель удалён из Cloudflare"
+		} else {
+			note = "; удалите вручную: cloudflared tunnel delete " + t.UUID
+		}
+		apiErr(w, http.StatusInternalServerError, "туннель создан (%s), но не записан в манифест: %v%s", t.UUID, err, note)
 		return
 	}
 	if err := cfg.SyncTunnel(t); err != nil {

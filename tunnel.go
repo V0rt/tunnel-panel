@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,16 +55,20 @@ CONFIG='{{.Config}}'
 PIDFILE='{{.Pidfile}}'
 LOG='{{.Log}}'
 
-running() {
-	[ -f "$PIDFILE" ] || return 1
-	_pid=$(cat "$PIDFILE" 2>/dev/null)
-	[ -n "$_pid" ] || return 1
-	grep -qa cloudflared "/proc/$_pid/cmdline" 2>/dev/null
+# The pidfile appears a few seconds after start, so /proc is authoritative:
+# a stop in that window must not leave a second cloudflared behind.
+running_pids() {
+	for _d in /proc/[0-9]*; do
+		_p=${_d#/proc/}
+		grep -qa cloudflared "/proc/$_p/cmdline" 2>/dev/null || continue
+		grep -qa -F "$CONFIG" "/proc/$_p/cmdline" 2>/dev/null && echo "$_p"
+	done
 }
 
 start() {
-	if running; then
-		echo "$NAME already running (pid $(cat "$PIDFILE"))"
+	_pids=$(running_pids)
+	if [ -n "$_pids" ]; then
+		echo "$NAME already running (pid $_pids)"
 		return 0
 	fi
 	rm -f "$PIDFILE"
@@ -77,26 +82,31 @@ start() {
 }
 
 stop() {
-	if ! running; then
+	_pids=$(running_pids)
+	if [ -z "$_pids" ]; then
 		rm -f "$PIDFILE"
 		echo "$NAME not running"
 		return 0
 	fi
-	_pid=$(cat "$PIDFILE")
-	kill "$_pid" 2>/dev/null
+	for _p in $_pids; do
+		kill "$_p" 2>/dev/null
+	done
 	_i=0
-	while kill -0 "$_pid" 2>/dev/null && [ "$_i" -lt 20 ]; do
+	while [ -n "$(running_pids)" ] && [ "$_i" -lt 20 ]; do
 		sleep 1
 		_i=$((_i+1))
 	done
-	kill -9 "$_pid" 2>/dev/null
+	for _p in $(running_pids); do
+		kill -9 "$_p" 2>/dev/null
+	done
 	rm -f "$PIDFILE"
 	echo "stopped $NAME"
 }
 
 status() {
-	if running; then
-		echo "$NAME running (pid $(cat "$PIDFILE"))"
+	_pids=$(running_pids)
+	if [ -n "$_pids" ]; then
+		echo "$NAME running (pid $_pids)"
 	else
 		echo "$NAME stopped"
 		return 3
@@ -244,34 +254,73 @@ func procUptime(pid int) int64 {
 	return int64(upSec) - start/100
 }
 
+const (
+	connLine   = "Registered tunnel connection"
+	connWindow = 1 << 20 // bounded initial read: /api/state is polled every 10s
+)
+
 // countConns counts edge connections registered in the log since the last start
-// marker. The result is cached by file size: /api/state is polled every 10s and
-// re-reading a grown log on every poll is expensive on a router.
+// marker. It reads only the bytes appended since the previous poll (and at most
+// 1 MB on the first poll or after rotation), so cost does not grow with uptime.
 func (c *Config) countConns(name string) int {
 	path := c.tunnelLog(name)
 	fi, err := os.Stat(path)
 	if err != nil {
 		return 0
 	}
+	size := fi.Size()
 	c.connMu.Lock()
 	cached, ok := c.conns[name]
 	c.connMu.Unlock()
-	if ok && cached.size == fi.Size() {
+
+	var count int
+	switch {
+	case ok && size == cached.size:
 		return cached.count
+	case ok && size > cached.size && size-cached.size <= connWindow:
+		delta, err := readRange(path, cached.size, size-cached.size)
+		if err != nil {
+			return cached.count
+		}
+		count = cached.count
+		if i := bytes.LastIndex(delta, []byte("=== ")); i >= 0 {
+			// a new run started inside the delta: count only its connections
+			count = bytes.Count(delta[i:], []byte(connLine))
+		} else {
+			count += bytes.Count(delta, []byte(connLine))
+		}
+	default:
+		// first poll, truncation or a jump larger than the window
+		start := int64(0)
+		if size > connWindow {
+			start = size - connWindow
+		}
+		data, err := readRange(path, start, size-start)
+		if err != nil {
+			return 0
+		}
+		cut := bytes.LastIndex(data, []byte("=== "))
+		if cut < 0 {
+			cut = 0
+		}
+		count = bytes.Count(data[cut:], []byte(connLine))
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	cut := bytes.LastIndex(data, []byte("=== "))
-	if cut < 0 {
-		cut = 0
-	}
-	count := bytes.Count(data[cut:], []byte("Registered tunnel connection"))
 	c.connMu.Lock()
-	c.conns[name] = connCache{size: fi.Size(), count: count}
+	c.conns[name] = connCache{size: size, count: count}
 	c.connMu.Unlock()
 	return count
+}
+
+func readRange(path string, off, n int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(f, n))
 }
 
 func (c *Config) LogTail(name string, lines int) []string {

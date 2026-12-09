@@ -68,7 +68,23 @@ func TestLoadManifestRejectsInvalidEntry(t *testing.T) {
 		t.Fatal("manifest with invalid tunnel name was accepted")
 	}
 
-	good := `{"version":1,"tunnels":[{"name":"app","uuid":"00000000-0000-0000-0000-000000000000","ingress":[],"autostart":false}]}`
+	badUUID := `{"version":1,"tunnels":[{"name":"app","uuid":"not-a-uuid","credentials":"/opt/c.json"}]}`
+	if err := os.WriteFile(path, []byte(badUUID), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadManifest(path); err == nil {
+		t.Fatal("manifest with invalid uuid was accepted")
+	}
+
+	badCreds := `{"version":1,"tunnels":[{"name":"app","uuid":"00000000-0000-0000-0000-000000000000","credentials":"relative\npath: x"}]}`
+	if err := os.WriteFile(path, []byte(badCreds), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadManifest(path); err == nil {
+		t.Fatal("manifest with relative credentials path was accepted")
+	}
+
+	good := `{"version":1,"tunnels":[{"name":"app","uuid":"00000000-0000-0000-0000-000000000000","credentials":"/opt/etc/cloudflared/.cloudflared/00000000-0000-0000-0000-000000000000.json","ingress":[],"autostart":false}]}`
 	if err := os.WriteFile(path, []byte(good), 0o600); err != nil {
 		t.Fatal(err)
 	}

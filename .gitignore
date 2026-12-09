@@ -9,3 +9,4 @@ opt/etc/tunnel-panel/manifest.json
 opt/etc/init.d/S99cloudflared-*
 opt/var/run/*.pid
 opt/var/log/*.log
+/tunnel-panel

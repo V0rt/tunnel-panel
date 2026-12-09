@@ -74,7 +74,13 @@ func (c *Config) CreateTunnel(name string) (Tunnel, error) {
 	}
 	cred := filepath.Join(c.Home, ".cloudflared", uuid+".json")
 	if _, err := os.Stat(cred); err != nil {
-		return Tunnel{}, fmt.Errorf("credentials не появились: %s", cred)
+		// The tunnel already exists in Cloudflare; without the manifest it
+		// would be unreachable from the panel, so try to undo the create.
+		note := "; удалите вручную: cloudflared tunnel delete " + uuid
+		if derr := c.DeleteTunnel(uuid); derr == nil {
+			note = "; туннель удалён из Cloudflare"
+		}
+		return Tunnel{}, fmt.Errorf("credentials не появились: %s%s", cred, note)
 	}
 	return Tunnel{
 		Name:        name,
@@ -87,6 +93,16 @@ func (c *Config) CreateTunnel(name string) (Tunnel, error) {
 
 // RouteDNS creates the CNAME. An existing record pointing at the tunnel is not
 // an error: cloudflared refuses to overwrite, and we keep the record as is.
+// DeleteTunnel removes a tunnel from Cloudflare. It compensates for creates
+// that cannot be recorded in the manifest, so they do not become orphans.
+func (c *Config) DeleteTunnel(uuid string) error {
+	out, err := c.cfRun("tunnel", "delete", "-f", uuid)
+	if err != nil {
+		return fmt.Errorf("tunnel delete: %s", clip(out))
+	}
+	return nil
+}
+
 func (c *Config) RouteDNS(name, hostname string) (warning string, err error) {
 	out, err := c.cfRun("tunnel", "route", "dns", name, hostname)
 	if err == nil {

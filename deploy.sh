@@ -26,8 +26,15 @@ fi
 $SSH "mkdir -p /opt/etc/tunnel-panel/tunnels /opt/var/run /opt/var/log"
 
 echo "== init-скрипт панели"
+S50=/opt/etc/init.d/S50tunnel-panel
+S50_SHA=$(sha256sum opt/etc/init.d/S50tunnel-panel | cut -d' ' -f1)
 $SSH "cat > /tmp/S50tunnel-panel.new" < opt/etc/init.d/S50tunnel-panel
-$SSH "chmod 755 /tmp/S50tunnel-panel.new && mv /tmp/S50tunnel-panel.new /opt/etc/init.d/S50tunnel-panel"
+$SSH "chmod 755 /tmp/S50tunnel-panel.new && mv /tmp/S50tunnel-panel.new $S50"
+S50_REMOTE=$($SSH "sha256sum $S50" | cut -d' ' -f1)
+if [ "$S50_SHA" != "$S50_REMOTE" ]; then
+	echo "ОШИБКА: init-скрипт повреждён при передаче ($S50_REMOTE, ожидалась $S50_SHA)" >&2
+	exit 1
+fi
 
 echo "== конфиг (создаётся, если его нет)"
 $SSH "$PANEL -config $CONF -init-config" || true

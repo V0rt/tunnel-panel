@@ -101,7 +101,7 @@ cd opt && sha256sum -c SHA256SUMS
 
 - логи: `/opt/var/log/tunnel-panel.log` (ротация на 1 МБ), `/opt/var/log/cloudflared-<name>.log`
   (при старте обрезается в `.log.1`, если больше 4 МБ);
-- pid-файлы: `/opt/var/run/*.pid`;
+- pid-файлы: `/opt/var/run/*.pid`; start/stop/status ищут процесс по `/proc` (pid-файл пишется с задержкой ~5 с);
 - панель: `/opt/etc/init.d/S50tunnel-panel {start|stop|restart|status}`;
 - туннель: `/opt/etc/tunnel-panel/tunnels/<name>/run.sh {start|stop|restart|status}`
   (то же, что делает `S99cloudflared-<name>` при загрузке);

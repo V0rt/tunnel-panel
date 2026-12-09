@@ -45,6 +45,7 @@ verify opt/home/tunnel-panel /opt/home/tunnel-panel
 
 echo "== init-скрипт панели"
 push opt/etc/init.d/S50tunnel-panel /opt/etc/init.d/S50tunnel-panel 755
+verify opt/etc/init.d/S50tunnel-panel /opt/etc/init.d/S50tunnel-panel
 
 echo "== шаблоны конфигов (рабочие генерируются на месте)"
 push opt/etc/tunnel-panel/tunnel-panel.conf.example /opt/etc/tunnel-panel/tunnel-panel.conf.example 644

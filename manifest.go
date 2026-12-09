@@ -67,6 +67,12 @@ func loadManifest(path string) (*manifestStore, error) {
 		if err := validateIngress(t.Ingress); err != nil {
 			return nil, fmt.Errorf("manifest %s: туннель %q: %w", path, t.Name, err)
 		}
+		if uuidRe.FindString(t.UUID) != t.UUID {
+			return nil, fmt.Errorf("manifest %s: туннель %q: uuid %q не похож на UUID Cloudflare", path, t.Name, t.UUID)
+		}
+		if !filepath.IsAbs(t.Credentials) || strings.ContainsAny(t.Credentials, " \t\r\n\"'") {
+			return nil, fmt.Errorf("manifest %s: туннель %q: credentials %q — нужен абсолютный путь без пробелов и кавычек", path, t.Name, t.Credentials)
+		}
 	}
 	return s, nil
 }
