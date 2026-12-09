@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "tunnels": [
+    {
+      "name": "example",
+      "uuid": "00000000-0000-0000-0000-000000000000",
+      "credentials": "/opt/etc/cloudflared/.cloudflared/00000000-0000-0000-0000-000000000000.json",
+      "ingress": [
+        {
+          "hostname": "router.example.com",
+          "service": "http://192.168.1.1:8080"
+        }
+      ],
+      "autostart": true,
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

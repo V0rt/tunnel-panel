@@ -47,6 +47,21 @@
 
 `scp` на роутере не работает (нет sftp-server) — файлы передаются `ssh 'cat > …'`.
 
+## Дистрибутив для `/opt`
+
+`opt/` — готовая к переносу раскладка: бинарники `cloudflared`/`tunnel-panel`, init-скрипты,
+шаблоны конфигов и установщик. Секреты аккаунта (`cert.pem`, credentials `*.json`),
+хеш пароля панели и рабочий манифест в комплект не входят — они создаются на месте.
+
+```sh
+cd opt
+./install.sh root@192.168.1.1 222   # кладёт файлы, генерирует конфиг, запускает панель
+sha256sum -c SHA256SUMS             # проверка целостности
+```
+
+Дальше: `cloudflared tunnel login` (получить `cert.pem`), затем туннель создаётся в панели.
+Подробности — `opt/README.md`. Архив для передачи: `dist/tunnel-panel-opt-<дата>.tar.gz`.
+
 ## API
 
 `GET /api/state` → `{cloudflared:{version}, csrf, tunnels:[{name,uuid,running,pid,uptime_sec,conns,autostart,ingress,last_log}]}`
@@ -61,7 +76,7 @@
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.1:8080/          # 303 → /login
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.1:8080/api/state # 401 без cookie
-curl -sI https://app.example.com/ | head -1                                 # 200 через туннель
+curl -sI https://app.example.com/ | head -1                              # 200 через туннель
 ssh -p 222 root@192.168.1.1 '/opt/etc/init.d/S50tunnel-panel status; /opt/etc/init.d/S99cloudflared-<name> status'
 ```
 

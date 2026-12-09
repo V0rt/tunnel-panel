@@ -1,0 +1,18 @@
+# tunnel-panel config — пример для распространения.
+#
+# Рабочий файл генерируется на роутере командой:
+#   /opt/home/tunnel-panel -config /opt/etc/tunnel-panel/tunnel-panel.conf -init-config
+# Она создаёт конфиг с chmod 600 и печатает сгенерированный пароль один раз.
+#
+# Не переносите password_hash из чужой установки: пароль панели у каждого свой.
+
+addr=192.168.1.1:8080
+# password_hash=pbkdf2-sha256$210000$<salt-b64>$<key-b64>
+cloudflared=/opt/home/cloudflared
+home=/opt/etc/cloudflared
+origin_cert=/opt/etc/cloudflared/cert.pem
+state_dir=/opt/etc/tunnel-panel
+pid_dir=/opt/var/run
+log_dir=/opt/var/log
+init_dir=/opt/etc/init.d
+session_ttl_hours=12

@@ -1,2 +1,9 @@
 dist/
 *.test
+
+# runtime secrets — создаются на роутере, в git не попадают
+opt/etc/cloudflared/cert.pem
+opt/etc/cloudflared/.cloudflared/*.json
+opt/etc/tunnel-panel/tunnel-panel.conf
+opt/etc/tunnel-panel/manifest.json
+opt/etc/tunnel-panel/tunnels/*/config.yml

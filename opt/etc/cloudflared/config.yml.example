@@ -1,0 +1,9 @@
+# Легаси-схема: один туннель одним конфигом, запуск через /opt/home/S99cloudflared.
+# Новая схема (tunnel-panel) этот файл не использует —
+# панель генерирует /opt/etc/tunnel-panel/tunnels/<name>/config.yml из manifest.json.
+tunnel: example
+credentials-file: /opt/etc/cloudflared/.cloudflared/00000000-0000-0000-0000-000000000000.json
+ingress:
+  - hostname: router.example.com
+    service: http://192.168.1.1:8080
+  - service: http_status:404
