@@ -22,7 +22,7 @@ init-скрипты генерируются из него при каждом �
 
 ## Что где лежит
 
-- /opt/home/cloudflared                        — бинарь cloudflared (mipsle)
+- /opt/home/cloudflared                        — бинарь cloudflared (mipsle; сборка Le-Maxime/cloudflared, Apache-2.0, см. NOTICE.md)
 - /opt/home/tunnel-panel                       — бинарь панели (Go, mipsle); UI зашит в бинарь
 - /opt/etc/init.d/S50tunnel-panel              — автозапуск панели (rc.unslung)
 - /opt/etc/tunnel-panel/tunnel-panel.conf      — пароль-хеш и настройки панели

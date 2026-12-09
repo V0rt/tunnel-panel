@@ -33,5 +33,5 @@ echo "== контрольные суммы"
 
 echo "== архив"
 mkdir -p dist
-tar -czf "$TARBALL" --owner=0 --group=0 --numeric-owner opt
+tar -czf "$TARBALL" --owner=0 --group=0 --numeric-owner opt NOTICE.md LICENSES
 ls -lh "$TARBALL"

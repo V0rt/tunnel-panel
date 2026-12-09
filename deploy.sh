@@ -42,6 +42,11 @@ $SSH "$PANEL -config $CONF -init-config" || true
 echo "== конфиги из манифеста"
 $SSH "$PANEL -config $CONF -sync"
 
+echo "== NOTICE и лицензия cloudflared"
+$SSH "mkdir -p /opt/etc/tunnel-panel/LICENSES"
+$SSH "cat > /opt/etc/tunnel-panel/LICENSES/Apache-2.0.txt" < LICENSES/Apache-2.0.txt
+$SSH "cat > /opt/etc/tunnel-panel/NOTICE.md" < NOTICE.md
+
 echo "== рестарт панели"
 $SSH "/opt/etc/init.d/S50tunnel-panel restart"
 sleep 2

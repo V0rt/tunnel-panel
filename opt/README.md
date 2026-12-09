@@ -8,7 +8,7 @@ init-скрипты, шаблоны конфигов и установщик. Э
 
 | Путь | Что |
 |---|---|
-| `home/cloudflared` | cloudflared 2026.12.0 (mipsle) |
+| `home/cloudflared` | cloudflared 2026.12.0 (mipsle; сборка [Le-Maxime/cloudflared](https://github.com/Le-Maxime/cloudflared) из [cloudflare/cloudflared](https://github.com/cloudflare/cloudflared), Apache-2.0) |
 | `home/tunnel-panel` | панель (статический Go-бинарник, UI внутри) |
 | `home/README.md` | эксплуатационная инструкция |
 | `etc/init.d/S50tunnel-panel` | запуск панели через `rc.unslung` |
@@ -115,3 +115,5 @@ cd opt && sha256sum -c SHA256SUMS
 Не выставляйте панель в интернет; при доступе по HTTPS cookie получает `Secure`
 автоматически (или задайте `cookie_secure=true`).
 `cert.pem` и credentials — `chmod 600`, из резервных копий и репозиториев исключать.
+
+cloudflared собран не нами: см. `NOTICE.md` (в корне репозитория и в архиве; на роутере — `/opt/etc/tunnel-panel/NOTICE.md`).

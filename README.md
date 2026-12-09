@@ -26,7 +26,7 @@
 | Путь | Что |
 |---|---|
 | `/opt/home/tunnel-panel` | бинарник панели (UI внутри) |
-| `/opt/home/cloudflared` | бинарник cloudflared (mipsle) |
+| `/opt/home/cloudflared` | бинарник cloudflared (mipsle, сборка [Le-Maxime/cloudflared](https://github.com/Le-Maxime/cloudflared), Apache-2.0) |
 | `/opt/etc/init.d/S50tunnel-panel` | запуск панели (rc.unslung) |
 | `/opt/etc/tunnel-panel/tunnel-panel.conf` | конфиг панели, chmod 600 |
 | `/opt/etc/tunnel-panel/manifest.json` | реестр туннелей (источник истины) |
@@ -39,6 +39,13 @@
 
 `config.yml`, init-скрипты и credentials руками не редактируются — панель пересобирает их из
 манифеста. Манифест править руками можно, после правки — `/opt/home/tunnel-panel -sync`.
+
+## Сторонние компоненты
+
+`opt/home/cloudflared` — не наш код: это сборка [cloudflare/cloudflared](https://github.com/cloudflare/cloudflared)
+(Apache-2.0) для `linux/mipsle`, взятая из [Le-Maxime/cloudflared](https://github.com/Le-Maxime/cloudflared),
+версия `2026.12.0`, sha256 сверена с релизом. Подробности и лицензия — [`NOTICE.md`](NOTICE.md)
+и [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt).
 
 ## Конфиг панели
 
