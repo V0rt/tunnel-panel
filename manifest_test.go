@@ -38,7 +38,7 @@ func TestValidateIngress(t *testing.T) {
 	}
 	ok := []Ingress{
 		{Hostname: "app.example.com", Service: "http://192.168.1.50:8080"},
-		{Hostname: "ssh.example.com", Service: "ssh://192.168.1.10:22"},
+		{Hostname: "ssh.example.com", Service: "ssh://192.168.1.50:22"},
 	}
 	if err := validateIngress(ok); err != nil {
 		t.Fatalf("valid ingress rejected: %v", err)

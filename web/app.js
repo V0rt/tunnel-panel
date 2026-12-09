@@ -500,7 +500,7 @@
       var service = document.createElement('input');
       service.className = 'input input--mono';
       service.dataset.k = 'service';
-      service.placeholder = 'http://192.168.1.10:8080';
+      service.placeholder = 'http://192.168.1.50:8080';
       service.spellcheck = false;
       service.autocomplete = 'off';
       service.setAttribute('aria-label', 'Сервис маршрута ' + (index + 1));
