@@ -58,15 +58,13 @@ chmod 600 /opt/etc/cloudflared/cert.pem
 `.cloudflared/<uuid>.json`. Срок — 10 лет, отзывается удалением API-токена
 Cloudflare Tunnel в дашборде.
 
-## Чего здесь нет (и почему)
+## Что создаётся при работе
 
-- `cert.pem` — выдаётся на роутере через `cloudflared tunnel login` (см. выше): даёт
-  управление **всеми** туннелями аккаунта, поэтому не хранится в сборке;
-- `.cloudflared/<uuid>.json` — credentials конкретного туннеля;
-- `password_hash` панели — у каждой установки свой пароль;
-- `manifest.json`, `tunnels/*/config.yml`, `S99cloudflared-*` — генерируются панелью;
-- легаси-схема одиночного туннеля (`S99cloudflared`, `etc/cloudflared/config.yml`) —
-  осталась на рабочих роутерах только для отката, в канон не входит.
+- `cert.pem` — выдаётся на роутере через `cloudflared tunnel login` (см. выше);
+- `.cloudflared/<uuid>.json` — credentials туннеля, создаёт панель при его создании;
+- `password_hash` — свой у каждой установки, генерируется `-init-config`;
+- `manifest.json`, `tunnels/*/config.yml`, `S99cloudflared-*` — пишет панель;
+- `var/run/*.pid`, `var/log/*.log` — панель и cloudflared.
 
 ## Установка
 
@@ -74,7 +72,7 @@ Cloudflare Tunnel в дашборде.
 
 ```sh
 cd opt
-./install.sh root@192.168.1.1 222
+./install.sh root@<router-ip> 222
 ```
 
 Скрипт кладёт файлы, генерирует `tunnel-panel.conf` (пароль печатает один раз) и

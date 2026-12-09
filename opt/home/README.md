@@ -1,13 +1,13 @@
-# Cloudflared: туннель через роутер (локальный конфиг)
+# Cloudflared: туннели через роутер (локальный конфиг)
 
 Публичный `https://<hostname>` прокинут на `http://<LAN-IP>:<port>` (целевой сервис в LAN).
 Зона обслуживается Cloudflare, туннель локально-менеджед: UUID зарегистрирован в облаке,
-все правила — в config.yml туннеля. Повседневное управление — веб-панель на роутере
+все правила — в `config.yml` туннеля. Повседневное управление — веб-панель на роутере
 (см. ниже), файлы трогать не нужно.
 
 ## Панель туннелей
 
-    http://192.168.1.1:8080
+    http://<router-ip>:8080
 
 Пароль хранится в /opt/etc/tunnel-panel/tunnel-panel.conf (pbkdf2), меняется на странице
 кнопкой «Сменить пароль». Доступ только из локальной сети; сессии в памяти, после
@@ -21,7 +21,7 @@ init-скрипты генерируются из него при каждом �
 
 ## Что где лежит
 
-- /opt/home/cloudflared                        — бинарь cloudflared 2026.12.0
+- /opt/home/cloudflared                        — бинарь cloudflared (mipsle)
 - /opt/home/tunnel-panel                       — бинарь панели (Go, mipsle); UI зашит в бинарь
 - /opt/etc/init.d/S50tunnel-panel              — автозапуск панели (rc.unslung)
 - /opt/etc/tunnel-panel/tunnel-panel.conf      — пароль-хеш и настройки панели
@@ -34,9 +34,15 @@ init-скрипты генерируются из него при каждом �
 - /opt/var/run/cloudflared-<name>.pid          — pidfile туннеля
 - /opt/var/log/cloudflared-<name>.log          — лог туннеля; растёт без ротации — раз в месяцы обрезать
 
-Старые файлы на случай отката: /opt/home/S99cloudflared и /opt/etc/cloudflared/config.yml
-(ручной режим без панели). Симлинк /opt/etc/init.d/S99cloudflared удалить — иначе туннель
-поднимался бы дважды.
+## Манифест
+
+    {"version":1,"tunnels":[{"name":"example","uuid":"00000000-0000-0000-0000-000000000000","credentials":"/opt/etc/cloudflared/.cloudflared/00000000-0000-0000-0000-000000000000.json","ingress":[{"hostname":"app.example.com","service":"http://192.168.1.50:8080"}],"autostart":true,"created_at":"2026-01-01T00:00:00Z"}]}
+
+Поля туннеля: `name` (имя туннеля и init-скрипта), `uuid`, `credentials`, `ingress`
+(правила `hostname → service`, сервис — `http(s)://`, `tcp://`, `ssh://`, `rdp://`),
+`autostart`. Обычно манифест правит панель; после ручной правки — пересобрать конфиги:
+
+    /opt/home/tunnel-panel -sync
 
 ## Получение сертификата и туннеля (новая установка)
 
@@ -61,13 +67,7 @@ init-скрипты генерируются из него при каждом �
 
 Обновление панели — с рабочей машины, из репозитория:
 
-    ./deploy.sh            # сборка mipsle, копирование на роутер, рестарт панели
-    ./deploy.sh --migrate  # то же + перегенерировать манифест из текущих config.yml
-                           #   (перезаписывает manifest.json — только осознанно)
-
-Пересборка конфигов из манифеста (если правили манифест руками):
-
-    /opt/home/tunnel-panel -sync
+    ./deploy.sh            # сборка mipsle, копирование на роутер, sync, рестарт панели
 
 Команды управления туннелями (create, route dns, cleanup) вручную — из /opt/home,
 с origin-сертификатом (иначе бинарь их не принимает):
@@ -78,12 +78,18 @@ init-скрипты генерируются из него при каждом �
 
 CNAME уйдёт в зону на <uuid>.cfargotunnel.com.
 
-## Грабли (уже учтены — не ломать)
+## Как устроено
+
+- панель хранит туннели в манифесте и из него генерирует `config.yml` и `S99cloudflared-<name>`;
+- запуск туннеля — `cloudflared tunnel --config … run <name>`; pid-файл в `/opt/var/run`;
+- автозапуск — наличие init-скрипта: `rc.unslung` вызывает `S99cloudflared-<name> start`;
+- статус сверяет путь `config.yml` в `/proc/<pid>/cmdline`, поэтому stale pidfile не врёт;
+- при старте панель поднимает туннели с `autostart: true`.
+
+## Особенности
 
 - В busybox нет nohup/setsid: запуск через субшелл с trap HUP.
 - Менеджмент-команды cloudflared требуют TUNNEL_ORIGIN_CERT и HOME=/opt/etc/cloudflared;
-  credentials создаются в $HOME/.cloudflared — не переносить.
-- status сверяет путь config.yml в /proc/PID/cmdline — защита от stale pidfile.
+  credentials создаются в $HOME/.cloudflared — не переносить между установками.
 - pidfile пишется с задержкой ~5 с: статус панели дополнительно ищет процесс по /proc.
-- НЕ запускать «tunnel run --token»: это remote-режим, игнорирует config.yml.
 - Лог не ротируется.
