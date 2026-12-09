@@ -36,6 +36,13 @@ var (
 
 // Version is memoized, but a failed probe is not: a timeout during boot must
 // not pin "неизвестно" for the whole lifetime of the panel.
+// versionText убирает дублирующий префикс: `cloudflared --version` печатает
+// `cloudflared version 2026.12.0 (built ...)`, а в шапке панели уже стоит
+// подпись `cloudflared`.
+func versionText(out string) string {
+	return strings.TrimPrefix(strings.TrimSpace(out), "cloudflared ")
+}
+
 func (c *Config) Version() string {
 	versionMu.Lock()
 	defer versionMu.Unlock()
@@ -48,7 +55,7 @@ func (c *Config) Version() string {
 	if err != nil {
 		return "неизвестно"
 	}
-	versionStr = strings.TrimSpace(string(out))
+	versionStr = versionText(string(out))
 	if versionStr == "" {
 		return "неизвестно"
 	}
