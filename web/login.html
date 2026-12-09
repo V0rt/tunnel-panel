@@ -35,16 +35,6 @@
   </div>
 </main>
 
-<script>
-(function () {
-  'use strict';
-  if (new URLSearchParams(location.search).has('error')) {
-    var el = document.getElementById('login-error');
-    if (el) { el.hidden = false; }
-    var input = document.querySelector('input[name="password"]');
-    if (input) { input.value = ''; input.focus(); }
-  }
-})();
-</script>
+<script src="login.js" defer></script>
 </body>
 </html>

@@ -58,6 +58,16 @@ func loadManifest(path string) (*manifestStore, error) {
 	if s.m.Version == 0 {
 		s.m.Version = 1
 	}
+	// The manifest may be edited by hand (see README). Validate before the
+	// values reach shell scripts, paths and YAML.
+	for _, t := range s.m.Tunnels {
+		if err := validateTunnelName(t.Name); err != nil {
+			return nil, fmt.Errorf("manifest %s: туннель %q: %w", path, t.Name, err)
+		}
+		if err := validateIngress(t.Ingress); err != nil {
+			return nil, fmt.Errorf("manifest %s: туннель %q: %w", path, t.Name, err)
+		}
+	}
 	return s, nil
 }
 
@@ -98,19 +108,6 @@ func (s *manifestStore) Upsert(t Tunnel) error {
 		}
 	}
 	s.m.Tunnels = append(s.m.Tunnels, t)
-	return s.save()
-}
-
-func (s *manifestStore) Remove(name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var keep []Tunnel
-	for _, t := range s.m.Tunnels {
-		if t.Name != name {
-			keep = append(keep, t)
-		}
-	}
-	s.m.Tunnels = keep
 	return s.save()
 }
 

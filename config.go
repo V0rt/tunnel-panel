@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,30 @@ type Config struct {
 	LogDir       string
 	InitDir      string
 	SessionTTL   time.Duration
+	CookieSecure bool // Secure-флаг cookie; при HTTPS включается автоматически
+
+	mu sync.RWMutex // защищает PasswordHash
+
+	connMu sync.Mutex
+	conns  map[string]connCache
+}
+
+// connCache avoids re-reading a whole tunnel log on every state poll.
+type connCache struct {
+	size  int64
+	count int
+}
+
+func (c *Config) PasswordHashValue() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.PasswordHash
+}
+
+func (c *Config) SetPasswordHash(h string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.PasswordHash = h
 }
 
 func defaultConfig() *Config {
@@ -34,6 +59,7 @@ func defaultConfig() *Config {
 		LogDir:      "/opt/var/log",
 		InitDir:     "/opt/etc/init.d",
 		SessionTTL:  12 * time.Hour,
+		conns:       map[string]connCache{},
 	}
 }
 
@@ -78,8 +104,15 @@ func LoadConfig(path string) (*Config, error) {
 		case "init_dir":
 			c.InitDir = v
 		case "session_ttl_hours":
-			if n, err := strconv.Atoi(v); err == nil {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
 				c.SessionTTL = time.Duration(n) * time.Hour
+			}
+		case "cookie_secure":
+			switch strings.ToLower(v) {
+			case "1", "true", "yes", "on":
+				c.CookieSecure = true
+			case "0", "false", "no", "off":
+				c.CookieSecure = false
 			}
 		}
 	}
@@ -90,7 +123,7 @@ func (c *Config) Save(path string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# tunnel-panel config — generated %s\n", time.Now().Format(time.RFC3339))
 	fmt.Fprintf(&b, "addr=%s\n", c.Addr)
-	fmt.Fprintf(&b, "password_hash=%s\n", c.PasswordHash)
+	fmt.Fprintf(&b, "password_hash=%s\n", c.PasswordHashValue())
 	fmt.Fprintf(&b, "cloudflared=%s\n", c.Cloudflared)
 	fmt.Fprintf(&b, "home=%s\n", c.Home)
 	fmt.Fprintf(&b, "origin_cert=%s\n", c.OriginCert)
@@ -99,5 +132,8 @@ func (c *Config) Save(path string) error {
 	fmt.Fprintf(&b, "log_dir=%s\n", c.LogDir)
 	fmt.Fprintf(&b, "init_dir=%s\n", c.InitDir)
 	fmt.Fprintf(&b, "session_ttl_hours=%d\n", int(c.SessionTTL.Hours()))
+	if c.CookieSecure {
+		fmt.Fprintf(&b, "cookie_secure=true\n")
+	}
 	return writeFileAtomic(path, []byte(b.String()), 0o600)
 }

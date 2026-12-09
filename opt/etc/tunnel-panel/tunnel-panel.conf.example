@@ -16,3 +16,6 @@ pid_dir=/opt/var/run
 log_dir=/opt/var/log
 init_dir=/opt/etc/init.d
 session_ttl_hours=12
+# Secure-флаг cookie; по умолчанию выключен (панель на http в LAN).
+# Включается сам при доступе по HTTPS; можно задать явно:
+# cookie_secure=true

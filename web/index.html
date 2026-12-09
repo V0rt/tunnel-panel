@@ -53,7 +53,7 @@
       <div class="form__grid">
         <label class="field">
           <span class="field__label">Имя туннеля</span>
-          <input class="input input--mono" name="name" placeholder="example" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="63" required>
+          <input class="input input--mono" name="name" placeholder="example" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="31" required>
         </label>
         <label class="field">
           <span class="field__label">Hostname</span>
@@ -61,7 +61,7 @@
         </label>
         <label class="field">
           <span class="field__label">Сервис</span>
-          <input class="input input--mono" name="service" placeholder="192.168.1.50:8080" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <input class="input input--mono" name="service" placeholder="http://192.168.1.50:8080" autocomplete="off" spellcheck="false" autocapitalize="off">
         </label>
       </div>
       <div class="form__actions">
@@ -81,6 +81,10 @@
     </div>
     <form id="form-password" class="form" novalidate>
       <div class="form__grid form__grid--2">
+        <label class="field">
+          <span class="field__label">Текущий пароль</span>
+          <input class="input" type="password" name="current_password" autocomplete="current-password" required>
+        </label>
         <label class="field">
           <span class="field__label">Новый пароль</span>
           <input class="input" type="password" name="password" autocomplete="new-password" minlength="8" required>

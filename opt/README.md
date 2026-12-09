@@ -30,7 +30,8 @@ init-скрипты, шаблоны конфигов и установщик. Э
 | `/opt/etc/cloudflared/.cloudflared/<uuid>.json` | панель при создании туннеля |
 | `/opt/etc/tunnel-panel/manifest.json` | панель (реестр туннелей) |
 | `/opt/etc/tunnel-panel/tunnels/<name>/config.yml` | панель (генерируется из манифеста) |
-| `/opt/etc/init.d/S99cloudflared-<name>` | панель (автозапуск конкретного туннеля) |
+| `/opt/etc/init.d/S99cloudflared-<name>` | панель (загрузочная обёртка, только при `autostart: true`) |
+| `/opt/etc/tunnel-panel/tunnels/<name>/run.sh` | панель (start/stop/restart туннеля, всегда) |
 | `/opt/var/run/*.pid`, `/opt/var/log/*.log` | панель и cloudflared |
 
 ## cert.pem: получается на роутере через консоль
@@ -82,12 +83,14 @@ cd opt
 2. `http://192.168.1.1:8080` → вход паролем → «создать туннель» (имя, hostname, `http://LAN-IP:порт`);
 3. открыть `https://<hostname>` и убедиться, что сервис отвечает.
 
-Панель при старте поднимает туннели с `autostart: true` из манифеста.
+Туннели с `autostart: true` поднимает `rc.unslung` при загрузке через
+`S99cloudflared-<name>`; сама панель их не запускает и при своём рестарте не трогает.
 
 ## Сборка и проверка
 
 ```sh
-./build.sh                    # пересобрать панель, обновить SHA256SUMS, dist/*.tar.gz
+GOTOOLCHAIN=go1.27.4 go test ./...   # тесты панели
+./build.sh                           # пересобрать панель, обновить SHA256SUMS, dist/*.tar.gz
 cd opt && sha256sum -c SHA256SUMS
 ```
 
@@ -96,14 +99,19 @@ cd opt && sha256sum -c SHA256SUMS
 
 ## Эксплуатация
 
-- логи: `/opt/var/log/tunnel-panel.log`, `/opt/var/log/cloudflared-<name>.log` (ротации нет);
+- логи: `/opt/var/log/tunnel-panel.log` (ротация на 1 МБ), `/opt/var/log/cloudflared-<name>.log`
+  (при старте обрезается в `.log.1`, если больше 4 МБ);
 - pid-файлы: `/opt/var/run/*.pid`;
 - панель: `/opt/etc/init.d/S50tunnel-panel {start|stop|restart|status}`;
-- туннель: `/opt/etc/init.d/S99cloudflared-<name> {start|stop|restart|status}`;
+- туннель: `/opt/etc/tunnel-panel/tunnels/<name>/run.sh {start|stop|restart|status}`
+  (то же, что делает `S99cloudflared-<name>` при загрузке);
 - обновление — `./deploy.sh` из корня репозитория.
 
 ## Безопасность
 
 Панель слушает LAN и управляет туннелями; если публиковать её через туннель, она
 оказывается в интернете — пароль должен быть сильным, TLS даёт Cloudflare.
+По умолчанию панель работает по HTTP: пароль и cookie видны тому, кто слушает Wi-Fi/LAN.
+Не выставляйте панель в интернет; при доступе по HTTPS cookie получает `Secure`
+автоматически (или задайте `cookie_secure=true`).
 `cert.pem` и credentials — `chmod 600`, из резервных копий и репозиториев исключать.

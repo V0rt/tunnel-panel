@@ -4,6 +4,8 @@
 Один статический Go-бинарник: UI встроен через `embed`, без внешних зависимостей и CDN.
 
 Панель: `http://<router-ip>:8080`, только локальная сеть — сама в интернет не публикуется.
+По HTTP пароль и cookie видны тому, кто слушает Wi-Fi/LAN; для полной защиты не выставляйте
+панель через туннель, а при необходимости дайте ей HTTPS (тогда cookie станет `Secure`).
 
 ## Что умеет
 
@@ -11,9 +13,13 @@
 - старт / стоп / рестарт каждого туннеля (через сгенерированный init-скрипт);
 - редактор правил `hostname → service`: перегенерация `config.yml`, `cloudflared tunnel route dns`, рестарт;
 - создание нового туннеля из UI: `cloudflared tunnel create` → credentials → DNS → запуск;
-- autostart: скрипт туннеля лежит (или не лежит) в `/opt/etc/init.d`;
+  маршруты можно не задавать — туннель будет отвечать 404, пока правила не добавлены;
+- autostart: скрипт туннеля лежит (или не лежит) в `/opt/etc/init.d`; переключатель
+  честно создаёт и удаляет его, включая режим `-sync`;
 - хвост лога каждого туннеля, смена пароля панели;
-- пароль: pbkdf2-sha256 (210k), cookie-сессия HttpOnly+SameSite=Strict, CSRF-токен на все POST, лимит попыток входа.
+- пароль: pbkdf2-sha256 (210k), cookie-сессия HttpOnly+SameSite=Strict, CSRF-токен на все
+  POST (включая выход), лимит попыток входа; смена пароля требует текущий и завершает
+  остальные сессии.
 
 ## Раскладка на роутере
 
@@ -25,7 +31,8 @@
 | `/opt/etc/tunnel-panel/tunnel-panel.conf` | конфиг панели, chmod 600 |
 | `/opt/etc/tunnel-panel/manifest.json` | реестр туннелей (источник истины) |
 | `/opt/etc/tunnel-panel/tunnels/<name>/config.yml` | cloudflared-конфиг туннеля (генерируется из манифеста) |
-| `/opt/etc/init.d/S99cloudflared-<name>` | init-скрипт туннеля (генерируется) |
+| `/opt/etc/tunnel-panel/tunnels/<name>/run.sh` | скрипт start/stop/restart туннеля (генерируется всегда) |
+| `/opt/etc/init.d/S99cloudflared-<name>` | загрузочная обёртка, только при `autostart: true` |
 | `/opt/etc/cloudflared/cert.pem` | origin-сертификат для management-команд |
 | `/opt/etc/cloudflared/.cloudflared/<uuid>.json` | credentials туннеля (генерируются при создании) |
 | `/opt/var/run/*.pid`, `/opt/var/log/*.log` | pid-файлы и логи |
@@ -52,7 +59,8 @@
 | `state_dir` | каталог манифеста и конфигов туннелей |
 | `pid_dir`, `log_dir` | pid-файлы и логи |
 | `init_dir` | каталог init-скриптов (`/opt/etc/init.d`) |
-| `session_ttl_hours` | время жизни сессии, по умолчанию 12 |
+| `session_ttl_hours` | время жизни сессии, по умолчанию 12; `0` игнорируется |
+| `cookie_secure` | Secure-флаг cookie; по умолчанию `false`, включается сам при доступе по HTTPS |
 
 ## Манифест
 
@@ -66,7 +74,7 @@ init-скрипты генерируются из него при каждом �
 - `name` — `[a-z0-9][a-z0-9-]{0,30}`, имя туннеля и init-скрипта;
 - `uuid` и `credentials` — выдаёт `cloudflared tunnel create`;
 - `ingress` — правила `hostname → service`; `service` — `http(s)://`, `tcp://`, `ssh://` или `rdp://`;
-- `autostart` — поднимать при старте панели (скрипт `S99cloudflared-<name>`).
+- `autostart` — поднимать при загрузке роутера: `rc.unslung` запускает `S99cloudflared-<name>`.
 
 Полный шаблон — `opt/etc/tunnel-panel/manifest.json.example`.
 
@@ -77,7 +85,7 @@ init-скрипты генерируются из него при каждом �
 | `*.go`, `web/`, `go.mod` | исходники панели |
 | `opt/` | дистрибутив: раскладка `/opt` для установки |
 | `build.sh` | сборка mipsle, `opt/SHA256SUMS`, архив `dist/*.tar.gz` |
-| `deploy.sh` | `build.sh` + выкатка на роутер, sync, restart |
+| `deploy.sh` | `build.sh` + выкатка на роутер (с проверкой sha256), sync, restart |
 | `opt/install.sh` | установка на чистый роутер |
 
 ```sh
@@ -85,6 +93,12 @@ init-скрипты генерируются из него при каждом �
 ./deploy.sh                             # сборка + push + sync + restart
 ROUTER=root@192.168.1.1 PORT=222 ./deploy.sh
 ./opt/install.sh root@<router-ip> 222   # установка с нуля
+```
+
+Тесты (на рабочей машине, без роутера):
+
+```sh
+GOTOOLCHAIN=go1.27.4 go test ./...
 ```
 
 Тулчейн: `GOTOOLCHAIN=go1.27.4` — Go 1.26 собирает mipsle-бинарник, который падает на этом ядре
@@ -100,9 +114,12 @@ ROUTER=root@192.168.1.1 PORT=222 ./deploy.sh
 
 `GET /api/state` → `{cloudflared:{version}, csrf, tunnels:[{name,uuid,running,pid,uptime_sec,conns,autostart,ingress,last_log}]}`
 `GET /api/log?name=&lines=`, `POST /api/tunnel/start|stop|restart {name}`, `POST /api/tunnel/autostart {name,autostart}`,
-`POST /api/tunnel/ingress {name,ingress:[{hostname,service}]}`, `POST /api/tunnel/create {name,hostname,service}`,
-`POST /api/password {password}`.
+`POST /api/tunnel/ingress {name,ingress:[{hostname,service}]}` (пустой список допустим),
+`POST /api/tunnel/create {name,hostname,service}` (hostname и service — вместе или оба пусты),
+`POST /api/password {current_password,password}`, `POST /logout`.
 Все POST требуют `X-CSRF-Token` (значение `csrf` из state) и cookie-сессию; ошибки — `{"error":…}`.
+`/api/tunnel/ingress` маршрутизирует только новые hostname и перезапускает туннель; неудачи DNS
+и рестарта возвращаются в `warnings`, а не откатывают уже сохранённые правила.
 Команды cloudflared идут с `HOME=/opt/etc/cloudflared` и `TUNNEL_ORIGIN_CERT=/opt/etc/cloudflared/cert.pem`.
 
 ## Проверка
@@ -111,13 +128,14 @@ ROUTER=root@192.168.1.1 PORT=222 ./deploy.sh
 curl -s -o /dev/null -w '%{http_code}\n' http://<router-ip>:8080/           # 303 → /login
 curl -s -o /dev/null -w '%{http_code}\n' http://<router-ip>:8080/api/state  # 401 без cookie
 curl -sI https://<hostname>/ | head -1                                      # 200 через туннель
-ssh -p 222 root@<router-ip> '/opt/etc/init.d/S50tunnel-panel status; /opt/etc/init.d/S99cloudflared-<name> status'
+ssh -p 222 root@<router-ip> '/opt/etc/init.d/S50tunnel-panel status; /opt/etc/tunnel-panel/tunnels/<name>/run.sh status'
 ```
 
 ## Особенности работы
 
 - pid-файл пишется с задержкой ~5 с; панель дополнительно сверяет процесс по `/proc`;
-- лог cloudflared не ротируется — обрезать вручную;
+- лог cloudflared обрезается в `.log.1` при старте, если вырос больше 4 МБ; панель же
+  кэширует счётчик соединений по размеру файла, чтобы не читать лог на каждый опрос;
 - в busybox нет `nohup`/`setsid`: запуск через субшелл с `trap HUP`;
 - management-команды cloudflared требуют `TUNNEL_ORIGIN_CERT` и `HOME=/opt/etc/cloudflared`;
 - режим `tunnel run --token` не используется: он игнорирует `config.yml` (remote-managed).

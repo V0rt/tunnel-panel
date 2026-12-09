@@ -31,7 +31,7 @@ var (
 	appLog   *appLogger
 )
 
-const panelVersion = "1.0.0"
+const panelVersion = "1.1.0"
 
 func ensureDirs(c *Config) error {
 	for _, d := range []string{c.StateDir, filepath.Join(c.StateDir, "tunnels"), c.PidDir, c.LogDir, c.InitDir} {
@@ -55,7 +55,7 @@ func main() {
 	}
 
 	if *initConf {
-		if cfg.PasswordHash != "" {
+		if cfg.PasswordHashValue() != "" {
 			fmt.Println("config exists, password unchanged")
 			return
 		}
@@ -64,7 +64,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		cfg.PasswordHash = hash
+		cfg.SetPasswordHash(hash)
 		if err := cfg.Save(*confPath); err != nil {
 			log.Fatalf("save %s: %v", *confPath, err)
 		}
@@ -72,13 +72,13 @@ func main() {
 		return
 	}
 
-	if cfg.PasswordHash == "" {
+	if cfg.PasswordHashValue() == "" {
 		pw := randToken(9)
 		hash, err := HashPassword(pw)
 		if err != nil {
 			log.Fatal(err)
 		}
-		cfg.PasswordHash = hash
+		cfg.SetPasswordHash(hash)
 		if err := cfg.Save(*confPath); err != nil {
 			log.Fatalf("save %s: %v", *confPath, err)
 		}
@@ -115,6 +115,7 @@ func main() {
 	})
 	mux.HandleFunc("/logout", handleLogout)
 	mux.HandleFunc("/app.js", func(w http.ResponseWriter, r *http.Request) { serveAsset(w, "app.js") })
+	mux.HandleFunc("/login.js", func(w http.ResponseWriter, r *http.Request) { serveAsset(w, "login.js") })
 	mux.HandleFunc("/style.css", func(w http.ResponseWriter, r *http.Request) { serveAsset(w, "style.css") })
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("/api/", handleAPI)
@@ -122,10 +123,12 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           recoverMW(logMW(mux)),
+		Handler:           recoverMW(logMW(securityMW(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	go func() {
@@ -148,9 +151,26 @@ func recoverMW(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("panic %s %s: %v", r.Method, r.URL.Path, rec)
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				http.Error(w, `{"error":"внутренняя ошибка"}`, http.StatusInternalServerError)
 			}
 		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securityMW sets headers that are free on a LAN panel and block accidental
+// framing, MIME sniffing and third-party loads.
+func securityMW(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy",
+			"default-src 'self'; img-src 'self' data:; style-src 'self'; "+
+				"script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "+
+				"base-uri 'none'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }

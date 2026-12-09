@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -64,6 +63,12 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+// cookieSecure sets the Secure flag when the panel is reached over TLS or the
+// config asks for it explicitly.
+func cookieSecure(r *http.Request) bool {
+	return cfg.CookieSecure || r.TLS != nil
+}
+
 func handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	if currentSession(r) != nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -86,7 +91,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}
-	if !VerifyPassword(cfg.PasswordHash, r.PostFormValue("password")) {
+	if !VerifyPassword(cfg.PasswordHashValue(), r.PostFormValue("password")) {
 		limiter.Fail(ip)
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
@@ -98,6 +103,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		Value:    s.Token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   cookieSecure(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(cfg.SessionTTL.Seconds()),
 	})
@@ -105,10 +111,30 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleLogout(w http.ResponseWriter, r *http.Request) {
-	if s := currentSession(r); s != nil {
-		sessions.Delete(s.Token)
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "только POST", http.StatusMethodNotAllowed)
+		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "tp_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	s := currentSession(r)
+	if s == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if r.Header.Get("X-CSRF-Token") != s.CSRF {
+		http.Error(w, "неверный CSRF-токен, обновите страницу", http.StatusForbidden)
+		return
+	}
+	sessions.Delete(s.Token)
+	http.SetCookie(w, &http.Cookie{
+		Name:     "tp_session",
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   cookieSecure(r),
+		SameSite: http.SameSiteStrictMode,
+	})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
@@ -172,7 +198,7 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 	case "/api/tunnel/create":
 		handleCreate(w, r)
 	case "/api/password":
-		handlePassword(w, r)
+		handlePassword(w, r, s)
 	default:
 		apiErr(w, http.StatusNotFound, "неизвестный метод API")
 	}
@@ -272,23 +298,13 @@ func handleAutostart(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusNotFound, "туннель %q не найден", body.Name)
 		return
 	}
-	wasAutostart := t.Autostart
 	t.Autostart = body.Autostart
-	oldScript := cfg.tunnelScript(t.Name)
-	if err := cfg.SyncTunnel(t); err != nil {
+	if err := mf.Upsert(t); err != nil {
 		apiErr(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
-	if !t.Autostart {
-		if err := os.Remove(oldScript); err != nil && !os.IsNotExist(err) {
-			apiErr(w, http.StatusInternalServerError, "не удалось убрать %s: %v", oldScript, err)
-			return
-		}
-	} else if !wasAutostart {
-		// script recreated by SyncTunnel above
-		_ = oldScript
-	}
-	if err := mf.Upsert(t); err != nil {
+	// SyncTunnel создаёт init-скрипт при autostart и удаляет его иначе.
+	if err := cfg.SyncTunnel(t); err != nil {
 		apiErr(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
@@ -317,6 +333,7 @@ func handleIngress(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	old := t.Ingress
 	t.Ingress = body.Ingress
 	if err := mf.Upsert(t); err != nil {
 		apiErr(w, http.StatusInternalServerError, "%v", err)
@@ -326,24 +343,40 @@ func handleIngress(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusInternalServerError, "конфиг не записан: %v", err)
 		return
 	}
+	// Only new hostnames need a DNS record: re-routing existing ones on every
+	// save means N slow cloudflared calls and a timeout under poor connectivity.
+	warnings := routeHostnames(t.Name, old, body.Ingress)
+	if cfg.Status(t.Name).Running {
+		if out, err := cfg.RunScript(t.Name, "restart"); err != nil {
+			warnings = append(warnings, fmt.Sprintf("конфиг обновлён, рестарт не удался: %s %v", strings.TrimSpace(out), err))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "warnings": warnings})
+}
+
+// routeHostnames creates DNS records for hostnames that did not exist before.
+// Failures are reported as warnings: the manifest and config.yml are already
+// written, so the user can retry by saving the routes again.
+func routeHostnames(name string, old, cur []Ingress) []string {
+	have := make(map[string]bool, len(old))
+	for _, rule := range old {
+		have[rule.Hostname] = true
+	}
 	var warnings []string
-	for _, rule := range body.Ingress {
-		warn, err := cfg.RouteDNS(t.Name, rule.Hostname)
+	for _, rule := range cur {
+		if have[rule.Hostname] {
+			continue
+		}
+		warn, err := cfg.RouteDNS(name, rule.Hostname)
 		if err != nil {
-			apiErr(w, http.StatusBadGateway, "%v", err)
-			return
+			warnings = append(warnings, fmt.Sprintf("%s: %v", rule.Hostname, err))
+			continue
 		}
 		if warn != "" {
 			warnings = append(warnings, warn)
 		}
 	}
-	if cfg.Status(t.Name).Running {
-		if out, err := cfg.RunScript(t.Name, "restart"); err != nil {
-			apiErr(w, http.StatusInternalServerError, "конфиг обновлён, рестарт не удался: %s %v", out, err)
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "warnings": warnings})
+	return warnings
 }
 
 func handleCreate(w http.ResponseWriter, r *http.Request) {
@@ -364,6 +397,22 @@ func handleCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	// Validate before creating anything in Cloudflare: a rejected rule used to
+	// leave an orphan tunnel that the panel did not know about.
+	var ingress []Ingress
+	switch {
+	case body.Hostname == "" && body.Service == "":
+		// tunnel without routes; answers 404 until rules are added
+	case body.Hostname == "" || body.Service == "":
+		apiErr(w, http.StatusBadRequest, "hostname и service указываются вместе")
+		return
+	default:
+		ingress = []Ingress{{Hostname: body.Hostname, Service: body.Service}}
+		if err := validateIngress(ingress); err != nil {
+			apiErr(w, http.StatusBadRequest, "%v", err)
+			return
+		}
+	}
 	if _, exists := mf.Get(body.Name); exists {
 		apiErr(w, http.StatusConflict, "туннель %q уже есть в панели", body.Name)
 		return
@@ -373,48 +422,42 @@ func handleCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadGateway, "%v", err)
 		return
 	}
-	t.Ingress = []Ingress{{Hostname: body.Hostname, Service: body.Service}}
-	if err := validateIngress(t.Ingress); err != nil {
-		apiErr(w, http.StatusBadRequest, "туннель создан (%s), но правило неверно: %v", t.UUID, err)
-		return
-	}
+	t.Ingress = ingress
 	if err := mf.Upsert(t); err != nil {
-		apiErr(w, http.StatusInternalServerError, "%v", err)
+		apiErr(w, http.StatusInternalServerError, "туннель создан (%s), но не записан в манифест: %v", t.UUID, err)
 		return
 	}
 	if err := cfg.SyncTunnel(t); err != nil {
-		apiErr(w, http.StatusInternalServerError, "%v", err)
-		return
-	}
-	warn, err := cfg.RouteDNS(t.Name, body.Hostname)
-	if err != nil {
-		apiErr(w, http.StatusBadGateway, "туннель создан (%s), DNS не настроен: %v", t.UUID, err)
+		apiErr(w, http.StatusInternalServerError, "туннель создан (%s), конфиг не записан: %v", t.UUID, err)
 		return
 	}
 	var warnings []string
-	if warn != "" {
-		warnings = append(warnings, warn)
-	}
+	warnings = append(warnings, routeHostnames(t.Name, nil, ingress)...)
 	if out, err := cfg.RunScript(t.Name, "start"); err != nil {
-		warnings = append(warnings, "запуск: "+out+" "+err.Error())
+		warnings = append(warnings, "запуск: "+strings.TrimSpace(out)+" "+err.Error())
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "uuid": t.UUID, "warnings": warnings})
 }
 
-func handlePassword(w http.ResponseWriter, r *http.Request) {
+func handlePassword(w http.ResponseWriter, r *http.Request, s *session) {
 	if r.Method != http.MethodPost {
 		apiErr(w, http.StatusMethodNotAllowed, "только POST")
 		return
 	}
 	var body struct {
-		Password string `json:"password"`
+		CurrentPassword string `json:"current_password"`
+		Password        string `json:"password"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		apiErr(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	if !VerifyPassword(cfg.PasswordHashValue(), body.CurrentPassword) {
+		apiErr(w, http.StatusBadRequest, "текущий пароль неверен")
+		return
+	}
 	if len(body.Password) < 8 {
-		apiErr(w, http.StatusBadRequest, "пароль короче 8 символов")
+		apiErr(w, http.StatusBadRequest, "новый пароль короче 8 символов")
 		return
 	}
 	hash, err := HashPassword(body.Password)
@@ -422,12 +465,15 @@ func handlePassword(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
-	cfg.PasswordHash = hash
+	old := cfg.PasswordHashValue()
+	cfg.SetPasswordHash(hash)
 	if err := cfg.Save(*confPath); err != nil {
+		cfg.SetPasswordHash(old)
 		apiErr(w, http.StatusInternalServerError, "не удалось сохранить конфиг: %v", err)
 		return
 	}
-	appLog.Printf("пароль панели изменён")
+	sessions.ClearExcept(s.Token)
+	appLog.Printf("пароль панели изменён, остальные сессии завершены")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -475,5 +521,3 @@ func (l *appLogger) Write(p []byte) (int, error) {
 func (l *appLogger) Printf(format string, a ...any) {
 	fmt.Fprintf(l, "%s %s\n", time.Now().Format("2006-01-02T15:04:05"), fmt.Sprintf(format, a...))
 }
-
-var _ = log.Printf

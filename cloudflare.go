@@ -30,22 +30,28 @@ func (c *Config) cfRun(args ...string) (string, error) {
 }
 
 var (
-	versionOnce sync.Once
-	versionStr  string
+	versionMu  sync.Mutex
+	versionStr string
 )
 
+// Version is memoized, but a failed probe is not: a timeout during boot must
+// not pin "неизвестно" for the whole lifetime of the panel.
 func (c *Config) Version() string {
-	versionOnce.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, c.Cloudflared, "--version").CombinedOutput()
-		if err == nil {
-			versionStr = strings.TrimSpace(string(out))
-		}
-		if versionStr == "" {
-			versionStr = "неизвестно"
-		}
-	})
+	versionMu.Lock()
+	defer versionMu.Unlock()
+	if versionStr != "" {
+		return versionStr
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, c.Cloudflared, "--version").CombinedOutput()
+	if err != nil {
+		return "неизвестно"
+	}
+	versionStr = strings.TrimSpace(string(out))
+	if versionStr == "" {
+		return "неизвестно"
+	}
 	return versionStr
 }
 

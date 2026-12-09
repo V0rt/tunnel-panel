@@ -77,7 +77,15 @@ func newSessionStore(ttl time.Duration) *sessionStore {
 func (s *sessionStore) Create() *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess := &session{Token: randToken(32), CSRF: randToken(32), Exp: time.Now().Add(s.ttl)}
+	now := time.Now()
+	// Sessions are only removed on access otherwise, so expired ones would
+	// accumulate forever. Sweep on login: the map is small and logins are rare.
+	for token, old := range s.m {
+		if now.After(old.Exp) {
+			delete(s.m, token)
+		}
+	}
+	sess := &session{Token: randToken(32), CSRF: randToken(32), Exp: now.Add(s.ttl)}
 	s.m[sess.Token] = sess
 	return sess
 }
@@ -100,6 +108,18 @@ func (s *sessionStore) Delete(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m, token)
+}
+
+// ClearExcept logs out every session but the given one (used after a password
+// change: other devices must not keep access).
+func (s *sessionStore) ClearExcept(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for t := range s.m {
+		if t != token {
+			delete(s.m, t)
+		}
+	}
 }
 
 // loginLimiter throttles password guessing: 6 failures per 5 minutes per IP.

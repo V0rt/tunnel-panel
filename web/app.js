@@ -500,7 +500,7 @@
       var service = document.createElement('input');
       service.className = 'input input--mono';
       service.dataset.k = 'service';
-      service.placeholder = '192.168.1.10:8080';
+      service.placeholder = 'http://192.168.1.10:8080';
       service.spellcheck = false;
       service.autocomplete = 'off';
       service.setAttribute('aria-label', 'Сервис маршрута ' + (index + 1));
@@ -690,9 +690,15 @@
   function onPasswordSubmit(event) {
     event.preventDefault();
     var form = event.currentTarget;
+    var current = form.elements.current_password.value || '';
     var password = form.elements.password.value || '';
     var repeat = form.elements.repeat.value || '';
 
+    if (!current) {
+      setMsgEl(els.passwordMsg, 'Введите текущий пароль.', 'error');
+      form.elements.current_password.focus();
+      return;
+    }
     if (password.length < 8) {
       setMsgEl(els.passwordMsg, 'Пароль должен быть не короче 8 символов.', 'error');
       form.elements.password.focus();
@@ -711,7 +717,7 @@
     btn.classList.add('is-loading');
     inputs.forEach(function (i) { i.disabled = true; });
 
-    api('/api/password', { password: password }).then(function () {
+    api('/api/password', { current_password: current, password: password }).then(function () {
       form.reset();
       form.hidden = true;
       els.passwordDone.hidden = false;
@@ -741,8 +747,8 @@
       form.elements.name.focus();
       return;
     }
-    if (!/^[A-Za-z0-9_-]{1,63}$/.test(name)) {
-      setMsgEl(els.createMsg, 'Имя: латинские буквы, цифры, дефис и подчёркивание.', 'error');
+    if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name)) {
+      setMsgEl(els.createMsg, 'Имя: строчные латинские буквы, цифры и дефис, до 31 символа.', 'error');
       form.elements.name.focus();
       return;
     }
@@ -829,7 +835,11 @@
   }
 
   function onLogout() {
-    fetch('/logout', { method: 'POST', cache: 'no-store' }).catch(function () {
+    fetch('/logout', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'X-CSRF-Token': S.csrf }
+    }).catch(function () {
       /* всё равно уходим на страницу входа */
     }).then(function () {
       location.replace('/login');

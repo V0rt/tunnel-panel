@@ -8,15 +8,21 @@ cd "$(dirname "$0")"
 
 ROUTER=${ROUTER:-root@192.168.1.1}
 PORT=${PORT:-222}
-SSH="ssh -p $PORT -o StrictHostKeyChecking=no $ROUTER"
+SSH="ssh -p $PORT -o StrictHostKeyChecking=accept-new $ROUTER"
 PANEL=/opt/home/tunnel-panel
 CONF=/opt/etc/tunnel-panel/tunnel-panel.conf
 
 ./build.sh
 
 echo "== бинарник панели"
+LOCAL_SHA=$(sha256sum opt/home/tunnel-panel | cut -d' ' -f1)
 $SSH "cat > /tmp/tunnel-panel.new" < opt/home/tunnel-panel
 $SSH "chmod 755 /tmp/tunnel-panel.new && mv /tmp/tunnel-panel.new $PANEL"
+REMOTE_SHA=$($SSH "sha256sum $PANEL" | cut -d' ' -f1)
+if [ "$LOCAL_SHA" != "$REMOTE_SHA" ]; then
+	echo "ОШИБКА: сумма на роутере не совпала ($REMOTE_SHA, ожидалась $LOCAL_SHA)" >&2
+	exit 1
+fi
 $SSH "mkdir -p /opt/etc/tunnel-panel/tunnels /opt/var/run /opt/var/log"
 
 echo "== init-скрипт панели"
