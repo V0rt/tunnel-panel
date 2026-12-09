@@ -23,25 +23,19 @@ push() {
 }
 
 echo "== каталоги"
-$SSH "mkdir -p /opt/home /opt/etc/init.d /opt/etc/tunnel-panel/tunnels \
+$SSH "mkdir -p /opt/home /opt/etc/init.d /opt/etc/tunnel-panel \
 	/opt/etc/cloudflared/.cloudflared /opt/var/run /opt/var/log"
 
 echo "== бинарники"
 push opt/home/cloudflared  /opt/home/cloudflared  755
 push opt/home/tunnel-panel /opt/home/tunnel-panel 755
-if $SSH "[ -f /opt/home/README.md ]"; then
-	echo "   /opt/home/README.md уже есть — не перезаписываю"
-else
-	push opt/home/README.md /opt/home/README.md 644
-fi
 
 echo "== init-скрипт панели"
 push opt/etc/init.d/S50tunnel-panel /opt/etc/init.d/S50tunnel-panel 755
 
-echo "== примеры конфигов (рабочие генерируются на месте)"
+echo "== шаблоны конфигов (рабочие генерируются на месте)"
 push opt/etc/tunnel-panel/tunnel-panel.conf.example /opt/etc/tunnel-panel/tunnel-panel.conf.example 644
 push opt/etc/tunnel-panel/manifest.json.example /opt/etc/tunnel-panel/manifest.json.example 644
-push opt/etc/cloudflared/config.yml.example /opt/etc/cloudflared/config.yml.example 644
 
 echo "== конфиг панели (пароль печатается один раз, сохраните его)"
 $SSH "$PANEL -config $CONF -init-config" || echo "   (конфиг уже существует — пропущено)"

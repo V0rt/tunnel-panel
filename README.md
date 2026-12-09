@@ -35,32 +35,33 @@
 {"version":1,"tunnels":[{"name":"example","uuid":"00000000-…","credentials":"/opt/etc/cloudflared/.cloudflared/00000000-….json","ingress":[{"hostname":"app.example.com","service":"http://192.168.1.50:8080"}],"autostart":true}]}
 ```
 
-## Сборка и выкатка
+## Сборка, дистрибутив, выкатка
+
+| Путь | Что |
+|---|---|
+| `*.go`, `web/`, `go.mod` | исходники панели |
+| `opt/` | дистрибутив: каноническая раскладка `/opt` (см. `opt/README.md`) |
+| `build.sh` | сборка mipsle, `opt/SHA256SUMS`, архив `dist/*.tar.gz` |
+| `deploy.sh` | `build.sh` + выкатка на роутер, sync, restart |
+| `docs/example.md` | приватная инструкция конкретной установки |
+| `deploy/manifest-example.json` | приватный манифест для `deploy.sh --migrate` |
 
 ```sh
-./deploy.sh            # сборка mipsle, push, sync, restart
-./deploy.sh --migrate  # + установить манифест example (однократно, из старой схемы)
+./build.sh             # панель → opt/home/tunnel-panel, суммы, архив
+./deploy.sh            # сборка + push на роутер + sync + restart
+./deploy.sh --migrate  # то же + манифест example (легаси-миграция, однократно)
+./opt/install.sh root@192.168.1.1 222   # установка на другой роутер
 ```
 
 Тулчейн: `GOTOOLCHAIN=go1.27.4` — Go 1.26 собирает mipsle-бинарник, который падает на этом ядре
-(`futexwakeup … returned -89`, ENOSYS у рантайма). Сборка в `deploy.sh` уже фиксирует версию.
+(`futexwakeup … returned -89`, ENOSYS у рантайма). Версия зафиксирована в `build.sh`.
 
 `scp` на роутере не работает (нет sftp-server) — файлы передаются `ssh 'cat > …'`.
 
-## Дистрибутив для `/opt`
-
-`opt/` — готовая к переносу раскладка: бинарники `cloudflared`/`tunnel-panel`, init-скрипты,
-шаблоны конфигов и установщик. Секреты аккаунта (`cert.pem`, credentials `*.json`),
-хеш пароля панели и рабочий манифест в комплект не входят — они создаются на месте.
-
-```sh
-cd opt
-./install.sh root@192.168.1.1 222   # кладёт файлы, генерирует конфиг, запускает панель
-sha256sum -c SHA256SUMS             # проверка целостности
-```
-
-Дальше: `cloudflared tunnel login` (получить `cert.pem`), затем туннель создаётся в панели.
-Подробности — `opt/README.md`. Архив для передачи: `dist/tunnel-panel-opt-<дата>.tar.gz`.
+В дистрибутив не входят секреты (`cert.pem` выдаётся на роутере через `cloudflared tunnel login`,
+credentials `*.json` создаёт панель), хеш пароля панели и сгенерированные файлы (манифест,
+`config.yml` туннелей, `S99cloudflared-*`) — они создаются на месте. Подробности и порядок
+установки — `opt/README.md`.
 
 ## API
 
@@ -82,6 +83,7 @@ ssh -p 222 root@192.168.1.1 '/opt/etc/init.d/S50tunnel-panel status; /opt/etc/in
 
 ## Откат
 
-Старая схема жива: `/opt/home/S99cloudflared` и `/opt/etc/cloudflared/config.yml` не удалены.
-Откат: `/opt/etc/init.d/S50tunnel-panel stop`, `/opt/etc/init.d/S99cloudflared-<name> stop`,
+Легаси-схема (одиночный `S99cloudflared` + `/opt/etc/cloudflared/config.yml`) в дистрибутив
+не входит; на рабочем роутере её файлы оставлены. Порядок отката:
+`/opt/etc/init.d/S50tunnel-panel stop`, `/opt/etc/init.d/S99cloudflared-<name> stop`,
 `ln -s /opt/home/S99cloudflared /opt/etc/init.d/S99cloudflared`, `/opt/etc/init.d/S99cloudflared start`.

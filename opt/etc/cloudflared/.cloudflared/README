@@ -1,12 +1,12 @@
-Каталог для секретов Cloudflare (в поставку не входят).
+Каталог секретов Cloudflare — в сборке пустой.
 
-Получить на роутере:
-  HOME=/opt/etc/cloudflared /opt/home/cloudflared tunnel login
-  # откройте напечатанный URL в браузере, выберите зону
-  # появится /opt/etc/cloudflared/.cloudflared/cert.pem
+cert.pem привязан к аккаунту и получается на роутере через консоль:
+
+  export HOME=/opt/etc/cloudflared
+  /opt/home/cloudflared tunnel login
+  # открыть напечатанный URL в браузере, выбрать зону
   cp /opt/etc/cloudflared/.cloudflared/cert.pem /opt/etc/cloudflared/cert.pem
   chmod 600 /opt/etc/cloudflared/cert.pem
 
-Затем панель через UI (или `cloudflared tunnel create`) создаст здесь
-<uuid>.json — credentials конкретного туннеля. Cert.pem не публикуйте:
-он даёт управление всеми туннелями аккаунта.
+Нужен только для management-команд (create, route dns). Для запуска туннеля достаточно
+credentials <uuid>.json, которые создаёт панель при создании туннеля.

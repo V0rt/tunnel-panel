@@ -1,10 +1,10 @@
 #!/bin/sh
-# Build + deploy tunnel-panel to the Keenetic router.
+# Сборка и выкатка панели на роутер.
 #
-#   ./deploy.sh            build, push binary + init script, sync tunnels, restart panel
-#   ./deploy.sh --migrate  additionally install the legacy example manifest entry
+#   ./deploy.sh            собрать (build.sh), обновить бинарь и init-скрипт, sync, restart
+#   ./deploy.sh --migrate  то же + установить манифест example и убрать легаси-автозапуск
 #
-# Assumes: ssh on port 222 (Entware dropbear), router 192.168.1.1.
+#   ROUTER=root@192.168.1.1 PORT=222 ./deploy.sh
 set -e
 cd "$(dirname "$0")"
 
@@ -14,34 +14,37 @@ SSH="ssh -p $PORT -o StrictHostKeyChecking=no $ROUTER"
 PANEL=/opt/home/tunnel-panel
 CONF=/opt/etc/tunnel-panel/tunnel-panel.conf
 
-echo "== build (mipsle softfloat, toolchain go1.27.4)"
-GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat \
-	go build -trimpath -ldflags "-s -w" -o dist/tunnel-panel.mipsle .
-ls -l dist/tunnel-panel.mipsle
+case "${1:-}" in
+	"")        MIGRATE=0 ;;
+	--migrate) MIGRATE=1 ;;
+	*) echo "usage: $0 [--migrate]" >&2; exit 1 ;;
+esac
 
-echo "== push binary"
-$SSH "cat > /tmp/tunnel-panel.new" < dist/tunnel-panel.mipsle
-$SSH "chmod +x /tmp/tunnel-panel.new && mv /tmp/tunnel-panel.new $PANEL && mkdir -p /opt/etc/tunnel-panel/tunnels /opt/var/run /opt/var/log"
+./build.sh
 
-echo "== init script"
-cat deploy/S50tunnel-panel | $SSH "cat > /tmp/S50tunnel-panel.new"
-$SSH "chmod +x /tmp/S50tunnel-panel.new && mv /tmp/S50tunnel-panel.new /opt/etc/init.d/S50tunnel-panel"
+echo "== бинарник панели"
+$SSH "cat > /tmp/tunnel-panel.new" < opt/home/tunnel-panel
+$SSH "chmod 755 /tmp/tunnel-panel.new && mv /tmp/tunnel-panel.new $PANEL"
+$SSH "mkdir -p /opt/etc/tunnel-panel/tunnels /opt/var/run /opt/var/log"
 
-if [ "$1" = "--migrate" ]; then
-	echo "== migrate legacy example manifest"
-	cat deploy/manifest-example.json | $SSH "cat > /opt/etc/tunnel-panel/manifest.json"
-	# the old boot script would start the same tunnel twice
+echo "== init-скрипт панели"
+$SSH "cat > /tmp/S50tunnel-panel.new" < opt/etc/init.d/S50tunnel-panel
+$SSH "chmod 755 /tmp/S50tunnel-panel.new && mv /tmp/S50tunnel-panel.new /opt/etc/init.d/S50tunnel-panel"
+
+if [ "$MIGRATE" = 1 ]; then
+	echo "== миграция легаси example"
+	$SSH "cat > /opt/etc/tunnel-panel/manifest.json" < deploy/manifest-example.json
 	$SSH "rm -f /opt/etc/init.d/S99cloudflared"
 fi
 
-echo "== first start / password"
+echo "== первый запуск / конфиг"
 $SSH "$PANEL -config $CONF -init-config" || true
 
-echo "== sync configs from manifest"
+echo "== конфиги из манифеста"
 $SSH "$PANEL -config $CONF -sync"
 
-echo "== restart panel"
+echo "== рестарт панели"
 $SSH "/opt/etc/init.d/S50tunnel-panel restart"
 sleep 2
 $SSH "/opt/etc/init.d/S50tunnel-panel status"
-echo "== done: http://192.168.1.1:8080"
+echo "== готово: http://192.168.1.1:8080"
